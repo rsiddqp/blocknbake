@@ -27,4 +27,4 @@ Static game, no build step. Works on mobile browsers.
 - The host must stay on the Host screen with the display awake. The game requests a screen wake lock where the browser allows it.
 - Both players need the same deployed version (hard refresh after updating).
 - The join screen shows whether it stalled reaching the matchmaking server or the host. PeerJS already includes its public TURN relays, but some public Wi-Fi and mobile carriers block them.
-- To add your own relay (for example a free Metered account), set `window.TURN_EXTRA=[{urls:'turns:YOUR_HOST:443',username:'...',credential:'...'}]` in a script tag before the main script.
+- To add your own relay, create a free Metered account and a TURN credential, then paste its credentials URL into `turn-config.js` (`window.METERED_URL`). Commit and push. The URL contains an API key that Metered documents as safe for front-end use; the worst case is someone using up your free monthly relay allowance.

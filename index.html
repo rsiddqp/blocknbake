@@ -81,6 +81,7 @@ button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visi
 <div class="ov show" id="ov"></div>
 <script src="vendor/peerjs.min.js"></script>
 <script src="vendor/qrcode.js"></script>
+<script src="turn-config.js"></script>
 <script>
 const $=s=>document.querySelector(s),sleep=ms=>new Promise(r=>setTimeout(r,ms)),RM=matchMedia('(prefers-reduced-motion: reduce)').matches,BAD=99999;
 const DMG={QS:1,PS:3,SP1:5,SP2:7},NM={QS:'Quick strike',PS:'Power strike',SP1:'Special',SP2:'ULTIMATE'};
@@ -190,7 +191,7 @@ function wire(c,early){conn=c;c.on('data',onMsg);c.on('close',()=>{if(live)showO
 const ALPH='ABCDEFGHJKMNPQRSTUVWXYZ23456789',mkCode=()=>Array.from({length:5},()=>ALPH[Math.random()*ALPH.length|0]).join('');
 const fail=t=>showOv(`<div class="card"><h2>Couldn’t connect</h2><p>${t}</p><button class="go2" onclick="location.href=location.pathname">Main menu</button></div>`);
 const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'},...[{urls:"stun:stun.l.google.com:19302"},{urls:["turn:eu-0.turn.peerjs.com:3478","turn:us-0.turn.peerjs.com:3478"],username:"peerjs",credential:"peerjsp"}].slice(1),...(window.TURN_EXTRA||[])]};
-function hostGame(){if(!window.Peer)return fail('Network library missing.');mode='pvp';me=0;const c=mkCode();peer=new Peer('sb-'+c,{config:ICE});let wl;
+function hostGameGo(){if(!window.Peer)return fail('Network library missing.');mode='pvp';me=0;const c=mkCode();peer=new Peer('sb-'+c,{config:ICE});let wl;
  const lock=()=>{if(navigator.wakeLock&&!conn)navigator.wakeLock.request('screen').then(w=>wl=w).catch(()=>{})};
  peer.on('error',e=>e.type==='unavailable-id'?hostGame():fail('Could not reach the matchmaking server ('+e.type+').'));
  peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
@@ -202,7 +203,7 @@ function hostGame(){if(!window.Peer)return fail('Network library missing.');mode
   wire(c2,()=>say('Attempt failed (candidates: '+fmt(cand)+'). Waiting for another try…'));
   const pcw=()=>{const p=c2.peerConnection;if(p){p.addEventListener('iceconnectionstatechange',()=>say('Player connecting… ('+p.iceConnectionState+')'));p.addEventListener('icecandidate',e=>{if(e.candidate)cand[e.candidate.type]=(cand[e.candidate.type]||0)+1})}else if(!c2.open)setTimeout(pcw,100)};pcw();
   const go=()=>startMatch();c2.open?go():c2.on('open',go)})}
-function joinGame(c){c=(c||'').trim().toUpperCase();if(c.length<4)return;if(!window.Peer)return fail('Network library missing.');mode='pvp';me=1;let stage='server',last='',cand={};
+function joinGameGo(c){c=(c||'').trim().toUpperCase();if(c.length<4)return;if(!window.Peer)return fail('Network library missing.');mode='pvp';me=1;let stage='server',last='',cand={};
  const say=t=>{const e=$('#js');if(e)e.textContent=t},why=()=>' ['+(last||'no ICE state')+'; candidates: '+fmt(cand)+']',hint=()=>cand.relay?'':' No relay candidates, so the TURN relay may be blocked on this network.';
  showOv('<div class="card"><h2>Joining…</h2><p id="js">Contacting matchmaking server…</p></div>');peer=new Peer(undefined,{config:ICE});
  const to=setTimeout(()=>fail(stage==='server'?'Couldn’t reach the matchmaking server. This network may be blocking it. Try mobile data.':'Found the host but couldn’t open a direct link. Keep the host on the “Host a game” screen with the display awake, and try both devices on the same Wi-Fi.'+why()+hint()),25000);
@@ -211,6 +212,10 @@ function joinGame(c){c=(c||'').trim().toUpperCase();if(c.length<4)return;if(!win
   wire(c2,()=>{clearTimeout(to);fail('The link to the host closed during setup.'+why()+hint())});
   const pc=()=>{const p=c2.peerConnection;if(p){p.addEventListener('iceconnectionstatechange',()=>{last=p.iceConnectionState;say('Linking… ('+last+')')});p.addEventListener('icecandidate',e=>{if(e.candidate)cand[e.candidate.type]=(cand[e.candidate.type]||0)+1})}else setTimeout(pc,100)};pc();
   c2.on('open',()=>{clearTimeout(to);showOv('<div class="card"><h2>Connected</h2><p>Waiting for the host…</p></div>')})})}
+let turnLoaded=false;
+async function loadTurn(){if(turnLoaded)return;turnLoaded=true;try{if(window.METERED_URL){const ac=new AbortController(),t=setTimeout(()=>ac.abort(),5000),r=await fetch(window.METERED_URL,{signal:ac.signal});clearTimeout(t);if(r.ok){const a=await r.json();if(Array.isArray(a))ICE.iceServers.push(...a)}}}catch(e){}}
+async function hostGame(){await loadTurn();hostGameGo()}
+async function joinGame(c){if(((c||'').trim()).length<4)return;showOv('<div class="card"><h2>Joining…</h2><p>Preparing…</p></div>');await loadTurn();joinGameGo(c)}
 function menu(){const q=new URLSearchParams(location.search).get('join');
  showOv(`<div class="card"><h2>Strike &amp; Block</h2><p>Hidden moves. Read your opponent. Three hits in a row unlock the Ultimate. Smoke steals a Power or Special aimed at you.</p>
  <button class="go2" id="mb">Play vs bot</button><button class="go2 alt" id="mh">Host online game</button>
