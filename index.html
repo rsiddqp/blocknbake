@@ -161,7 +161,7 @@ const kind=p=>p===me?'ui':mode==='bot'?'bot':'net';
 async function getMove(p){const k=kind(p);if(k==='ui')return uiMove();if(k==='bot'){await sleep(700+Math.random()*800);return pick(G,1,style)}send({t:'q',k:'move',g:G});return waitMsg('a-move')}
 async function getBlock(p){const k=kind(p);if(k==='ui')return uiBlock();if(k==='bot'){await sleep(500+Math.random()*600);return botDef(G,1,style)}send({t:'q',k:'block',g:G});return waitMsg('a-block')}
 const resetVis=()=>document.querySelectorAll('.fighter').forEach(f=>f.getAnimations().forEach(a=>a.cancel()));
-async function startMatch(){for(const k in inbox)delete inbox[k];G=newGame(cfg);names=mode==='bot'?['You','Bot · '+style]:['You','Friend'];$('#n0').textContent='You';$('#n1').textContent=names[1];resetVis();hud();banner('');tray.innerHTML='<div class="wait">Get ready…</div>';
+async function startMatch(){live=true;for(const k in inbox)delete inbox[k];G=newGame(cfg);names=mode==='bot'?['You','Bot · '+style]:['You','Friend'];$('#n0').textContent='You';$('#n1').textContent=names[1];resetVis();hud();banner('');tray.innerHTML='<div class="wait">Get ready…</div>';
  if(mode==='pvp')send({t:'start',cfg});
  await readyUp();if(mode==='pvp')await waitMsg('ready');
  const d=700+Math.random()*2200;send({t:'lights',d});const mine=await runLights(d),theirs=mode==='pvp'?await waitMsg('rt'):(230+Math.random()*170);
@@ -178,14 +178,15 @@ async function end(){const w=G.w===me,L=$('#f'+slot(1-G.w));hud();w?SFX.win():SF
  if($('#rm'))$('#rm').onclick=startMatch;$('#mn').onclick=()=>location.href=location.pathname}
 /* networking (PeerJS, WebRTC peer to peer) */
 const onMsg=m=>{switch(m.t){
- case'start':mode='pvp';cfg=m.cfg;names=['You','Friend'];G=newGame(cfg);$('#n1').textContent='Friend';resetVis();hud();banner('');for(const k in inbox)delete inbox[k];readyUp().then(()=>send({t:'ready'}));break;
+ case'start':live=true;mode='pvp';cfg=m.cfg;names=['You','Friend'];G=newGame(cfg);$('#n1').textContent='Friend';resetVis();hud();banner('');for(const k in inbox)delete inbox[k];readyUp().then(()=>send({t:'ready'}));break;
  case'lights':runLights(m.d).then(v=>send({t:'rt',v}));break;
  case'first':lightResult(m.f,m.rt[1],m.rt[0]);break;
  case'q':chain=chain.then(()=>{G=m.g;hud();(m.k==='move'?uiMove():uiBlock()).then(v=>send({t:'a',k:m.k,v}))});break;
  case'ev':chain=chain.then(()=>{G=m.g;return play(m.a,m.mv,m.r)});break;
  case'end':chain=chain.then(()=>{G=m.g;return end()});break;
  case'a':got('a-'+m.k,m.v);break;case'ready':got('ready',1);break;case'rt':got('rt',m.v);break}};
-function wire(c){conn=c;c.on('data',onMsg);c.on('close',()=>showOv('<div class="card"><h2>Disconnected</h2><p>The other player left the match.</p><button class="go2" onclick="location.href=location.pathname">Main menu</button></div>'))}
+const fmt=o=>Object.entries(o).map(([k,v])=>k+' '+v).join(', ')||'none';let live=false;
+function wire(c,early){conn=c;c.on('data',onMsg);c.on('close',()=>{if(live)showOv('<div class="card"><h2>Disconnected</h2><p>The other player left the match.</p><button class="go2" onclick="location.href=location.pathname">Main menu</button></div>');else{if(conn===c)conn=null;if(early)early()}})}
 const ALPH='ABCDEFGHJKMNPQRSTUVWXYZ23456789',mkCode=()=>Array.from({length:5},()=>ALPH[Math.random()*ALPH.length|0]).join('');
 const fail=t=>showOv(`<div class="card"><h2>Couldn’t connect</h2><p>${t}</p><button class="go2" onclick="location.href=location.pathname">Main menu</button></div>`);
 const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'},...[{urls:"stun:stun.l.google.com:19302"},{urls:["turn:eu-0.turn.peerjs.com:3478","turn:us-0.turn.peerjs.com:3478"],username:"peerjs",credential:"peerjsp"}].slice(1),...(window.TURN_EXTRA||[])]};
@@ -197,14 +198,18 @@ function hostGame(){if(!window.Peer)return fail('Network library missing.');mode
  peer.on('open',()=>{const url=location.origin+location.pathname+'?join='+c,q=qrcode(0,'M');q.addData(url);q.make();lock();
   showOv(`<div class="card"><h2>Host a game</h2><p>Share this code, or have your friend scan the QR.</p><div class="code">${c}</div><div class="qr">${q.createSvgTag({scale:6,margin:1})}</div><p id="hs">Waiting for a player… keep this screen open.</p><button class="go2 alt" id="sh">Share link</button><button class="go2" onclick="location.href=location.pathname">Cancel</button></div>`);
   $('#sh').onclick=()=>navigator.share?navigator.share({title:'Strike & Block',url}):navigator.clipboard.writeText(url).then(()=>$('#sh').textContent='Link copied')});
- peer.on('connection',c2=>{if(conn){c2.close();return}const hs=$('#hs');if(hs)hs.textContent='Player connecting…';wire(c2);const go=()=>startMatch();c2.open?go():c2.on('open',go)})}
-function joinGame(c){c=(c||'').trim().toUpperCase();if(c.length<4)return;if(!window.Peer)return fail('Network library missing.');mode='pvp';me=1;let stage='server';
- const say=t=>{const e=$('#js');if(e)e.textContent=t};
+ peer.on('connection',c2=>{if(conn&&conn.open){c2.close();return}const cand={},say=t=>{const e=$('#hs');if(e)e.textContent=t};say('Player connecting…');
+  wire(c2,()=>say('Attempt failed (candidates: '+fmt(cand)+'). Waiting for another try…'));
+  const pcw=()=>{const p=c2.peerConnection;if(p){p.addEventListener('iceconnectionstatechange',()=>say('Player connecting… ('+p.iceConnectionState+')'));p.addEventListener('icecandidate',e=>{if(e.candidate)cand[e.candidate.type]=(cand[e.candidate.type]||0)+1})}else if(!c2.open)setTimeout(pcw,100)};pcw();
+  const go=()=>startMatch();c2.open?go():c2.on('open',go)})}
+function joinGame(c){c=(c||'').trim().toUpperCase();if(c.length<4)return;if(!window.Peer)return fail('Network library missing.');mode='pvp';me=1;let stage='server',last='',cand={};
+ const say=t=>{const e=$('#js');if(e)e.textContent=t},why=()=>' ['+(last||'no ICE state')+'; candidates: '+fmt(cand)+']',hint=()=>cand.relay?'':' No relay candidates, so the TURN relay may be blocked on this network.';
  showOv('<div class="card"><h2>Joining…</h2><p id="js">Contacting matchmaking server…</p></div>');peer=new Peer(undefined,{config:ICE});
- const to=setTimeout(()=>fail(stage==='server'?'Couldn’t reach the matchmaking server. This network may be blocking it. Try mobile data.':'Found the host but couldn’t open a direct link. Make sure the host is still on the “Host a game” screen with the screen awake. If you’re on different networks or public Wi-Fi, try both devices on the same Wi-Fi, or both on mobile data.'),25000);
+ const to=setTimeout(()=>fail(stage==='server'?'Couldn’t reach the matchmaking server. This network may be blocking it. Try mobile data.':'Found the host but couldn’t open a direct link. Keep the host on the “Host a game” screen with the display awake, and try both devices on the same Wi-Fi.'+why()+hint()),25000);
  peer.on('error',e=>{clearTimeout(to);fail(e.type==='peer-unavailable'?'No game with that code. Check the code, and that the host is still on the host screen.':'Network error ('+e.type+').')});
- peer.on('open',()=>{stage='host';say('Reaching host…');const c2=peer.connect('sb-'+c,{reliable:true,serialization:'json'});wire(c2);
-  const pc=()=>{const p=c2.peerConnection;if(p)p.addEventListener('iceconnectionstatechange',()=>say('Linking… ('+p.iceConnectionState+')'));else setTimeout(pc,200)};pc();
+ peer.on('open',()=>{stage='host';say('Reaching host…');const c2=peer.connect('sb-'+c,{reliable:true,serialization:'json'});
+  wire(c2,()=>{clearTimeout(to);fail('The link to the host closed during setup.'+why()+hint())});
+  const pc=()=>{const p=c2.peerConnection;if(p){p.addEventListener('iceconnectionstatechange',()=>{last=p.iceConnectionState;say('Linking… ('+last+')')});p.addEventListener('icecandidate',e=>{if(e.candidate)cand[e.candidate.type]=(cand[e.candidate.type]||0)+1})}else setTimeout(pc,100)};pc();
   c2.on('open',()=>{clearTimeout(to);showOv('<div class="card"><h2>Connected</h2><p>Waiting for the host…</p></div>')})})}
 function menu(){const q=new URLSearchParams(location.search).get('join');
  showOv(`<div class="card"><h2>Strike &amp; Block</h2><p>Hidden moves. Read your opponent. Three hits in a row unlock the Ultimate. Smoke steals a Power or Special aimed at you.</p>
