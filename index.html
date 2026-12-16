@@ -184,8 +184,7 @@ async function getBlock(p){const k=kind(p);if(k==='ui')return uiBlock();if(k==='
 const resetVis=()=>document.querySelectorAll('.fighter').forEach(f=>f.getAnimations().forEach(a=>a.cancel()));
 async function startMatch(){
  live=true;
- useModel=mode==='ai' && document.documentElement.hasAttribute('data-openai');
- names=['You',mode==='pvp'?'Friend':useModel?'OpenAI':'Local AI'];
+ names=['You',mode==='pvp'?'Friend':'AI'];
  $('#n1').textContent=names[1];
  resetRound();
  if(mode==='pvp')send({t:'start'});
@@ -198,10 +197,7 @@ async function loop(){while(G.w===null && !closed){
  const a=G.t,d=1-a;
  const [mv,blk]=await Promise.all([getMove(a),getBlock(d)]);
  if(closed)return;
- if(mode==='ai'){
-   historyTurns.push([a,G.n,mv,blk]);
-   if(historyTurns.length>96)historyTurns.shift();
- }
+ if(mode==='ai' && (a===0?legal(G,0):defenses(G,0)).length>1)observe(G,mv,blk);
  const r=step(G,mv,blk);
  send({t:'ev',a,mv,r,g:G});
  await play(a,mv,r)}
