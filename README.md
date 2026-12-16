@@ -4,20 +4,19 @@ Mobile browser game with no build step. GitHub Pages runs local AI and multiplay
 
 ## Play vs AI
 
-For OpenAI play, serve this directory with Node 22+ using `node server.mjs` and set OPENAI_API_KEY in the server environment. Open http://127.0.0.1:3000. Never add the key to GitHub Pages, client files or source control. HOST and PORT override the local bind address and port. For shared hosting use HTTPS, restrict access and add per-user quotas before exposing the endpoint. The included limit of 60 requests per minute is shared across the process. Each non-forced AI choice can incur an API charge.
+The opponent runs in the browser with no API key, hosted model or database. It simulates three turns including the current one using the same rules as multiplayer. Each turn considers all legal attack and defence pairs. Regret matching estimates how a strategic opponent might mix their moves. The AI adjusts that estimate using recent choices in similar situations and samples among close-scoring responses.
 
-GPT-5.4 mini receives the visible state and last 96 completed solo turns to infer patterns across rematches. Current hidden choices stay private. Returning to the menu clears the history. This is in-context adaptation, with no training or guaranteed win-rate increase.
+It sees only the public board and completed turns. Up to 96 voluntary solo choices carry across rematches in memory. Returning to the menu or refreshing clears them. Multiplayer never reads or trains the opponent.
 
-The opponent label shows Local AI on static hosting or if a model call times out, fails or returns an illegal action. The local strategy uses past moves for the rest of that game. A configured server retries OpenAI on rematch. Multiplayer never calls the API.
-
-Run `node --test test.cjs` for simulated session and AI tests.
+For a local preview run `node server.mjs` from the repository root with Node 22+ and open http://127.0.0.1:3000. No dependencies are needed. Run `node --test test.cjs` for rules, adaptation and simulated multiplayer checks. Run `node benchmark.cjs` for 100 seeded matches per scripted strategy with alternating starters.
 
 ## Deploy to GitHub Pages
 1. Create a new GitHub repo and upload everything in this folder (keep `ai.js`, `index.html`, `vendor/` and `.nojekyll`).
 2. Repo Settings, Pages, Source: Deploy from a branch, Branch: `main`, folder `/ (root)`, Save.
 3. After about a minute the game is live at `https://<user>.github.io/<repo>/`.
 
-## Play online\n- Either player can request a rematch. Both must agree. The same connection carries the next game with fresh resources and a new reaction race. Leaving ends the session.
+## Play online
+- Either player can request a rematch. Both must agree. The same connection carries the next game with fresh resources and a new reaction race. Leaving ends the session.
 - One player taps Host online game and shares the 5 character code, the link, or the QR code.
 - The other player taps Join and types the code, or scans the QR with their phone camera, which opens the link and joins automatically.
 - Connection is peer to peer (WebRTC) via the free PeerJS signaling server. No game server to pay for.
