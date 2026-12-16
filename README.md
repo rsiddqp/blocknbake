@@ -1,13 +1,23 @@
 # Strike & Block
 
-Static game, no build step. Works on mobile browsers.
+Mobile browser game with no build step. GitHub Pages runs local AI and multiplayer.
+
+## Play vs AI
+
+For OpenAI play, serve this directory with Node 22+ using `node server.mjs` and set OPENAI_API_KEY in the server environment. Open http://127.0.0.1:3000. Never add the key to GitHub Pages, client files or source control. HOST and PORT override the local bind address and port. For shared hosting use HTTPS, restrict access and add per-user quotas before exposing the endpoint. The included limit of 60 requests per minute is shared across the process. Each non-forced AI choice can incur an API charge.
+
+GPT-5.4 mini receives the visible state and last 96 completed solo turns to infer patterns across rematches. Current hidden choices stay private. Returning to the menu clears the history. This is in-context adaptation, with no training or guaranteed win-rate increase.
+
+The opponent label shows Local AI on static hosting or if a model call times out, fails or returns an illegal action. The local strategy uses past moves for the rest of that game. A configured server retries OpenAI on rematch. Multiplayer never calls the API.
+
+Run `node --test test.cjs` for simulated session and AI tests.
 
 ## Deploy to GitHub Pages
-1. Create a new GitHub repo and upload everything in this folder (keep `index.html`, `vendor/` and `.nojekyll`).
+1. Create a new GitHub repo and upload everything in this folder (keep `ai.js`, `index.html`, `vendor/` and `.nojekyll`).
 2. Repo Settings, Pages, Source: Deploy from a branch, Branch: `main`, folder `/ (root)`, Save.
 3. After about a minute the game is live at `https://<user>.github.io/<repo>/`.
 
-## Play online
+## Play online\n- Either player can request a rematch. Both must agree. The same connection carries the next game with fresh resources and a new reaction race. Leaving ends the session.
 - One player taps Host online game and shares the 5 character code, the link, or the QR code.
 - The other player taps Join and types the code, or scans the QR with their phone camera, which opens the link and joins automatically.
 - Connection is peer to peer (WebRTC) via the free PeerJS signaling server. No game server to pay for.
