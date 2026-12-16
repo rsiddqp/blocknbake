@@ -13,8 +13,8 @@ h1,h2,.hd,.mv span,.banner,.float,.rx,.code{font-family:"Rajdhani","Arial Narrow
 #app{max-width:640px;height:100dvh;margin:0 auto;padding:max(8px,env(safe-area-inset-top)) 10px max(8px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px}
 header{display:flex;align-items:center;justify-content:space-between}
 header h1{font-size:22px;margin:0;letter-spacing:.5px}
-select,button,input{font:inherit;color:var(--ink);background:var(--sf);border:1px solid var(--ln);border-radius:10px;padding:8px 10px;touch-action:manipulation}
-button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--gold)}
+button,input{font:inherit;color:var(--ink);background:var(--sf);border:1px solid var(--ln);border-radius:10px;padding:8px 10px;touch-action:manipulation}
+button{cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid var(--gold)}
 .top{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .hp{background:var(--sf);border:1px solid var(--ln);border-radius:12px;padding:6px 8px}
 .hp.s0{--c:var(--p1)}.hp.s1{--c:var(--p2)}
@@ -53,7 +53,7 @@ button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visi
 .go2{display:block;width:100%;background:var(--gold);color:#1a1300;border-color:var(--gold);font-weight:700;padding:12px;font-size:17px;margin-top:8px}
 .go2.alt{background:var(--p1);border-color:var(--p1)}
 .join{display:flex;gap:8px;margin-top:8px}.join input{flex:1;min-width:0;text-transform:uppercase;text-align:center;letter-spacing:4px;font-size:18px}
-.opts{display:flex;gap:10px;justify-content:space-between;align-items:center;margin-top:12px;font-size:13px;color:var(--mu);flex-wrap:wrap}.opts label{display:flex;gap:5px;align-items:center}
+
 .code{font-size:48px;font-weight:700;letter-spacing:8px;color:var(--gold)}.qr{background:#fff;padding:6px;border-radius:10px;display:inline-block;line-height:0}.qr svg{width:170px;height:170px}
 .lights{display:flex;gap:12px;justify-content:center;margin:8px 0 12px}
 .lamp{width:50px;height:50px;border-radius:50%;background:#2a2d4a;border:3px solid #0006;transition:.12s}
@@ -71,7 +71,7 @@ button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visi
 <header><h1>Strike &amp; Block</h1><button id="mute">Sound on</button></header>
 <div class="top">
 <div class="hp s0" id="hp0"><div class="hd"><span id="n0">You</span><span class="num"></span></div><div class="bar"><i class="trail"></i><i class="fill"></i></div><div class="pips"><div id="bk0"></div><div id="st0"></div></div></div>
-<div class="hp s1" id="hp1"><div class="hd"><span id="n1">Bot</span><span class="num"></span></div><div class="bar"><i class="trail"></i><i class="fill"></i></div><div class="pips"><div id="bk1"></div><div id="st1"></div></div></div>
+<div class="hp s1" id="hp1"><div class="hd"><span id="n1">AI</span><span class="num"></span></div><div class="bar"><i class="trail"></i><i class="fill"></i></div><div class="pips"><div id="bk1"></div><div id="st1"></div></div></div>
 </div>
 <div id="arena"><div class="banner" id="banner"></div>
 <div class="fighter f0" id="f0"><div class="orb"></div><div class="shield"></div></div>
@@ -82,6 +82,7 @@ button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visi
 <script src="vendor/peerjs.min.js"></script>
 <script src="vendor/qrcode.js"></script>
 <script src="turn-config.js"></script>
+<script src="ai.js"></script>
 <script>
 const $=s=>document.querySelector(s),sleep=ms=>new Promise(r=>setTimeout(r,ms)),RM=matchMedia('(prefers-reduced-motion: reduce)').matches,BAD=99999;
 const DMG={QS:1,PS:3,SP1:5,SP2:7},NM={QS:'Quick strike',PS:'Power strike',SP1:'Special',SP2:'ULTIMATE'};
@@ -90,25 +91,44 @@ function tone(f,d=.1,ty='square',v=.05,sl=0){if(mute)return;try{AC=AC||new(windo
 const SFX={tick:()=>tone(520,.05,'sine',.05),go:()=>tone(880,.25,'sine',.1),hit:()=>tone(170,.15,'sawtooth',.08,-100),heavy:()=>{tone(95,.3,'sawtooth',.13,-50);tone(60,.35,'square',.08)},block:()=>{tone(900,.14,'triangle',.09,-300);tone(1400,.08,'square',.03)},sp:()=>tone(300,.5,'sawtooth',.1,600),
 win:()=>[523,659,784,1046].forEach((f,i)=>setTimeout(()=>tone(f,.25,'triangle',.09),i*120)),lose:()=>[300,240,180].forEach((f,i)=>setTimeout(()=>tone(f,.3,'sawtooth',.07),i*150))};
 $('#mute').onclick=e=>{mute=!mute;e.target.textContent=mute?'Sound off':'Sound on'};
-/* engine + bots */
-const S={Random:{w:{QS:1,PS:1,SP1:1,SP2:4},bp:.4},Aggro:{w:{QS:5,PS:2,SP1:1,SP2:5},bp:.15},Heavy:{w:{QS:1,PS:4,SP1:3,SP2:5},bp:.3},Turtle:{w:{QS:3,PS:1,SP1:.5,SP2:5},bp:.7},Balanced:{w:{QS:2,PS:2,SP1:1,SP2:5},bp:.3}};
-const newGame=c=>({c,hp:[10,10],bl:[4,4],ps:[3,3],sp1:[1,1],sm:[1,1],st:[0,0],t:0,n:0,w:null});
+/* Rules */
+
+const newGame=()=>({hp:[10,10],bl:[4,4],ps:[3,3],sp1:[1,1],sm:[1,1],st:[0,0],t:0,n:0,w:null});
 const legal=(g,p)=>{const m=['QS'];if(g.ps[p]>0)m.push('PS');if(g.sp1[p]>0)m.push('SP1');if(g.st[p]>=3)m.push('SP2');return m};
-function step(g,mv,def){const a=g.t,d=1-a;if(mv==='PS')g.ps[a]--;if(mv==='SP1')g.sp1[a]--;const ub=mv==='SP2'&&g.c.sp2u;let r='H';
- if(def==='B'&&g.bl[d]>0&&!ub){g.bl[d]--;r='B'}else if(def==='S'&&g.sm[d]>0){g.sm[d]--;r=mv==='QS'?'F':'S'}
+function step(g,mv,def){const a=g.t,d=1-a;if(mv==='PS')g.ps[a]--;if(mv==='SP1')g.sp1[a]--;let r='H';
+ if(def==='B'&&g.bl[d]>0){g.bl[d]--;r='B'}else if(def==='S'&&g.sm[d]>0){g.sm[d]--;r=mv==='QS'?'F':'S'}
  if(r==='B'||r==='S')g.st[a]=0;else{g.hp[d]=Math.max(0,g.hp[d]-DMG[mv]);g.st[a]++}
  if(r==='S'){if(mv==='PS')g.ps[d]++;else if(mv==='SP1')g.sp1[d]++;else g.st[d]=Math.max(g.st[d],3)}
  if(mv==='SP2')g.st[a]=0;g.n++;if(g.hp[d]<=0)g.w=a;else g.t=d;return r}
-function pick(g,p,s){const m=legal(g,p),ws=m.map(x=>S[s].w[x]);let r=Math.random()*ws.reduce((a,b)=>a+b,0);for(let i=0;i<m.length;i++)if((r-=ws[i])<0)return m[i];return m[0]}
-function wantBlock(g,p,s){if(g.bl[p]<=0)return false;let q=S[s].bp;const o=1-p;if(g.st[o]>=3)q+=.35;else if(g.st[o]===2)q+=.1;if(g.hp[p]<=3)q+=.25;return Math.random()<Math.min(.95,q)}
-function botDef(g,p,s){if(wantBlock(g,p,s))return'B';if(g.sm[p]>0){const o=1-p;let q=.1;if(g.st[o]>=3)q+=.25;if(g.hp[p]<=4)q+=.1;if(Math.random()<q)return'S'}return'N'}
+
+
+
 /* state */
-let G,me=0,mode='bot',style='Balanced',cfg={sp2u:false},names=['You','Bot'],peer=null,conn=null,chain=Promise.resolve();
+let G,me=0,mode='ai',names=['You','AI'],peer=null,conn=null,chain=Promise.resolve();
 const slot=p=>p===me?0:1,fx=$('#fx'),tray=$('#tray'),ov=$('#ov'),showOv=h=>{ov.className='ov show';ov.innerHTML=h},hideOv=()=>ov.className='ov';
 const inbox={},waits={};
 const got=(k,v)=>waits[k]?(waits[k](v),delete waits[k]):inbox[k]=v;
 const waitMsg=k=>k in inbox?(()=>{const v=inbox[k];delete inbox[k];return Promise.resolve(v)})():new Promise(r=>waits[k]=r);
-const send=m=>{if(conn&&conn.open)conn.send(m)};
+let round=0, requested=false, invited=false, finished=false, closed=false;
+const send=m=>{if(conn?.open)conn.send({...m,round})};
+function updateRematch(){
+  if (!finished || closed) return;
+  const button=$('#rm');
+  button.disabled=requested;
+  button.textContent=requested?'Waiting for friend…':invited?'Accept rematch':'Rematch';
+  if (me===0 && requested && invited) startMatch();
+}
+function resetRound(){
+  round++;
+  requested=invited=finished=false;
+  chain=Promise.resolve();
+  for(const k in inbox)delete inbox[k];
+  G=newGame();
+  resetVis();
+  hud();
+  banner('');
+  tray.innerHTML='<div class="wait">Get ready…</div>';
+}
 /* visuals */
 const pips=(n,m,c)=>Array.from({length:m},(_,i)=>`<i class="pip ${c} ${i<n?'on':''}"></i>`).join('');
 function hud(){for(const p of[0,1]){const s=slot(p),h=$('#hp'+s),w=G.hp[p]*10+'%';h.querySelector('.fill').style.width=w;h.querySelector('.trail').style.width=w;h.querySelector('.num').textContent=G.hp[p]+' HP';h.classList.toggle('low',G.hp[p]<=3&&G.hp[p]>0);
@@ -148,7 +168,7 @@ function uiBlock(){return new Promise(res=>{banner('Block, smoke or take it?');c
  $('#bB').onclick=()=>{SFX.tick();fin('B')};$('#bS').onclick=()=>{SFX.tick();fin('S')};$('#bN').onclick=()=>{SFX.tick();fin('N')}})}
 /* traffic light */
 const lightCard=()=>showOv('<div class="card"><h2>Fastest finger</h2><div class="lights"><i class="lamp"></i><i class="lamp"></i><i class="lamp"></i></div><p id="lm"></p><button id="rx" class="rx rdy">READY</button></div>');
-function readyUp(){lightCard();return new Promise(res=>{const b=$('#rx');$('#lm').textContent='Thumb on the button. Red, then yellow, then tap on green. Tap READY when set.';b.onpointerdown=()=>{b.onpointerdown=null;b.className='rx bad';b.textContent='…';$('#lm').textContent=mode==='bot'?'Starting…':'Waiting for the other player…';res()}})}
+function readyUp(){lightCard();return new Promise(res=>{const b=$('#rx');$('#lm').textContent='Thumb on the button. Red, then yellow, then tap on green. Tap READY when set.';b.onpointerdown=()=>{b.onpointerdown=null;b.className='rx bad';b.textContent='…';$('#lm').textContent=mode==='ai'?'Starting…':'Waiting for the other player…';res()}})}
 function runLights(delay){return new Promise(async res=>{const L=[...document.querySelectorAll('.lamp')],b=$('#rx'),m=$('#lm');let st='w',t0=0,done=false;
  const fin=v=>{if(done)return;done=true;b.className='rx '+(v>=BAD?'bad':'go');b.textContent=v>=BAD?'False start':(v|0)+' ms';res(v)};
  b.className='rx wait';b.textContent='HOLD';m.textContent='Wait for green…';
@@ -156,61 +176,115 @@ function runLights(delay){return new Promise(async res=>{const L=[...document.qu
  L[0].classList.add('on');SFX.tick();await sleep(1000);if(done)return;L[1].classList.add('on');SFX.tick();await sleep(1000+delay);if(done)return;
  L.forEach(l=>l.classList.add('on'));L[0].classList.remove('on');L[1].classList.remove('on');b.className='rx go';b.textContent='TAP!';SFX.go();m.textContent='GO!';
  requestAnimationFrame(()=>{t0=performance.now();st='g'});await sleep(2500);fin(BAD)})}
-async function lightResult(f,mine,theirs){const t=x=>x>=BAD?'false start':(x|0)+' ms';$('#lm').textContent=`You ${t(mine)} · ${names[1]} ${t(theirs)}. ${f===me?'You strike first!':names[1]+' strikes first.'}`;f===me?SFX.win():SFX.tick();await sleep(2200);hideOv()}
+async function lightResult(f,mine,theirs){const t=x=>x>=BAD?'false start':(x|0)+' ms';$('#lm').textContent=`You ${t(mine)} · ${names[1]} ${t(theirs)}. ${f===me?'You strike first!':names[1]+' strikes first.'}`;f===me?SFX.win():SFX.tick();await sleep(2200);if(!closed)hideOv()}
 /* host-side controllers */
-const kind=p=>p===me?'ui':mode==='bot'?'bot':'net';
-async function getMove(p){const k=kind(p);if(k==='ui')return uiMove();if(k==='bot'){await sleep(700+Math.random()*800);return pick(G,1,style)}send({t:'q',k:'move',g:G});return waitMsg('a-move')}
-async function getBlock(p){const k=kind(p);if(k==='ui')return uiBlock();if(k==='bot'){await sleep(500+Math.random()*600);return botDef(G,1,style)}send({t:'q',k:'block',g:G});return waitMsg('a-block')}
+const kind=p=>p===me?'ui':mode==='ai'?'ai':'net';
+async function getMove(p){const k=kind(p);if(k==='ui')return uiMove();if(k==='ai')return aiChoice();send({t:'q',k:'move',g:G});return waitMsg('a-move')}
+async function getBlock(p){const k=kind(p);if(k==='ui')return uiBlock();if(k==='ai')return aiChoice();send({t:'q',k:'block',g:G});return waitMsg('a-block')}
 const resetVis=()=>document.querySelectorAll('.fighter').forEach(f=>f.getAnimations().forEach(a=>a.cancel()));
-async function startMatch(){live=true;for(const k in inbox)delete inbox[k];G=newGame(cfg);names=mode==='bot'?['You','Bot · '+style]:['You','Friend'];$('#n0').textContent='You';$('#n1').textContent=names[1];resetVis();hud();banner('');tray.innerHTML='<div class="wait">Get ready…</div>';
- if(mode==='pvp')send({t:'start',cfg});
- await readyUp();if(mode==='pvp')await waitMsg('ready');
+async function startMatch(){
+ live=true;
+ useModel=mode==='ai' && document.documentElement.hasAttribute('data-openai');
+ names=['You',mode==='pvp'?'Friend':useModel?'OpenAI':'Local AI'];
+ $('#n1').textContent=names[1];
+ resetRound();
+ if(mode==='pvp')send({t:'start'});
+ await readyUp();if(closed)return;if(mode==='pvp')await waitMsg('ready');
  const d=700+Math.random()*2200;send({t:'lights',d});const mine=await runLights(d),theirs=mode==='pvp'?await waitMsg('rt'):(230+Math.random()*170);
+ if(closed)return;
  const f=mine>=BAD&&theirs>=BAD?(Math.random()<.5?0:1):mine<=theirs?0:1;send({t:'first',rt:[mine,theirs],f});
  await lightResult(f,mine,theirs);G.t=f;await loop()}
-async function loop(){while(G.w===null){const a=G.t,d=1-a;const[mv,blk]=await Promise.all([getMove(a),getBlock(d)]);const r=step(G,mv,blk);send({t:'ev',a,mv,r,g:G});await play(a,mv,r)}
+async function loop(){while(G.w===null && !closed){
+ const a=G.t,d=1-a;
+ const [mv,blk]=await Promise.all([getMove(a),getBlock(d)]);
+ if(closed)return;
+ if(mode==='ai'){
+   historyTurns.push([a,G.n,mv,blk]);
+   if(historyTurns.length>96)historyTurns.shift();
+ }
+ const r=step(G,mv,blk);
+ send({t:'ev',a,mv,r,g:G});
+ await play(a,mv,r)}
+ if(closed)return;
  send({t:'end',g:G});end()}
 async function end(){const w=G.w===me,L=$('#f'+slot(1-G.w));hud();w?SFX.win():SFX.lose();
  if(!RM)L.animate([{transform:'none',opacity:1},{transform:'translateY(30px) rotate(80deg)',opacity:.35}],{duration:700,fill:'forwards',easing:'ease-in'});
  if(w)for(let i=0;i<4;i++)setTimeout(()=>burst($('#f0'),['#ffd166','#46d6ff','#fff'][i%3],20,150),i*180);
  banner(w?'VICTORY':'DEFEAT');tray.innerHTML='<div class="wait">Match over</div>';await sleep(1300);
- const act=mode==='pvp'&&me===1?'<p>Waiting for the host to start a rematch…</p>':'<button class="go2" id="rm">Rematch</button>';
+ if(closed)return;
+ const act='<button class="go2" id="rm">Rematch</button>';
  showOv(`<div class="card"><h2>${w?'You win':names[1]+' wins'}</h2><p>${G.n} turns. Final HP: you ${G.hp[me]}, ${names[1]} ${G.hp[1-me]}.</p>${act}<button class="go2 alt" id="mn">Main menu</button></div>`);
- if($('#rm'))$('#rm').onclick=startMatch;$('#mn').onclick=()=>location.href=location.pathname}
+ finished=true;
+ $('#rm').onclick=()=>{
+   if(mode==='ai')return startMatch();
+   if(requested||closed)return;
+   requested=true;
+   send({t:'rematch'});
+   updateRematch();
+ };
+ if(mode==='pvp')updateRematch();
+ $('#mn').onclick=()=>location.href=location.pathname}
 /* networking (PeerJS, WebRTC peer to peer) */
-const onMsg=m=>{switch(m.t){
- case'start':live=true;mode='pvp';cfg=m.cfg;names=['You','Friend'];G=newGame(cfg);$('#n1').textContent='Friend';resetVis();hud();banner('');for(const k in inbox)delete inbox[k];readyUp().then(()=>send({t:'ready'}));break;
+const onMsg=m=>{
+ if(closed)return;
+ if(m.t==='start'){
+   if(me!==1 || m.round!==round+1 || (round && !(finished && requested && invited)))return;
+   live=true;
+   names=['You','Friend'];
+   $('#n1').textContent='Friend';
+   resetRound();
+   readyUp().then(()=>send({t:'ready'}));
+   return;
+ }
+ if(m.round!==round || !live)return;
+ if(m.t==='rematch'){invited=true;updateRematch();return}
+ const fromHost=['lights','first','q','ev','end'];
+ if(fromHost.includes(m.t)!==(me===1))return;
+ switch(m.t){
+
  case'lights':runLights(m.d).then(v=>send({t:'rt',v}));break;
- case'first':lightResult(m.f,m.rt[1],m.rt[0]);break;
+ case'first':chain=chain.then(()=>lightResult(m.f,m.rt[1],m.rt[0]));break;
  case'q':chain=chain.then(()=>{G=m.g;hud();(m.k==='move'?uiMove():uiBlock()).then(v=>send({t:'a',k:m.k,v}))});break;
  case'ev':chain=chain.then(()=>{G=m.g;return play(m.a,m.mv,m.r)});break;
  case'end':chain=chain.then(()=>{G=m.g;return end()});break;
  case'a':got('a-'+m.k,m.v);break;case'ready':got('ready',1);break;case'rt':got('rt',m.v);break}};
 const fmt=o=>Object.entries(o).map(([k,v])=>k+' '+v).join(', ')||'none';let live=false;
-function wire(c,early){conn=c;c.on('data',onMsg);c.on('close',()=>{if(live)showOv('<div class="card"><h2>Disconnected</h2><p>The other player left the match.</p><button class="go2" onclick="location.href=location.pathname">Main menu</button></div>');else{if(conn===c)conn=null;if(early)early()}})}
+function wire(c,early){
+ conn=c;
+ c.on('data',m=>{if(conn===c)onMsg(m)});
+ function lost(){
+   if(conn!==c)return;
+   conn=null;
+   if(!live){early?.();return}
+   closed=true;
+   showOv('<div class="card"><h2>Disconnected</h2><p>The link to your friend closed.</p><button class="go2" onclick="location.href=location.pathname">Main menu</button></div>');
+ }
+ c.on('close',lost);
+ c.on('error',lost);
+}
 const ALPH='ABCDEFGHJKMNPQRSTUVWXYZ23456789',mkCode=()=>Array.from({length:5},()=>ALPH[Math.random()*ALPH.length|0]).join('');
 const fail=t=>showOv(`<div class="card"><h2>Couldn’t connect</h2><p>${t}</p><button class="go2" onclick="location.href=location.pathname">Main menu</button></div>`);
-const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'},...[{urls:"stun:stun.l.google.com:19302"},{urls:["turn:eu-0.turn.peerjs.com:3478","turn:us-0.turn.peerjs.com:3478"],username:"peerjs",credential:"peerjsp"}].slice(1),...(window.TURN_EXTRA||[])]};
+const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'},{urls:["turn:eu-0.turn.peerjs.com:3478","turn:us-0.turn.peerjs.com:3478"],username:"peerjs",credential:"peerjsp"},...(window.TURN_EXTRA||[])]};
 function hostGameGo(){if(!window.Peer)return fail('Network library missing.');mode='pvp';me=0;const c=mkCode();peer=new Peer('sb-'+c,{config:ICE});let wl;
  const lock=()=>{if(navigator.wakeLock&&!conn)navigator.wakeLock.request('screen').then(w=>wl=w).catch(()=>{})};
- peer.on('error',e=>e.type==='unavailable-id'?hostGame():fail('Could not reach the matchmaking server ('+e.type+').'));
+ peer.on('error',e=>conn?.open?undefined:e.type==='unavailable-id'?hostGame():fail('Could not reach the matchmaking server ('+e.type+').'));
  peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(peer&&peer.disconnected)try{peer.reconnect()}catch(e){}lock()}});
- peer.on('open',()=>{const url=location.origin+location.pathname+'?join='+c,q=qrcode(0,'M');q.addData(url);q.make();lock();
+ peer.on('open',()=>{if(conn||live)return;const url=location.origin+location.pathname+'?join='+c,q=qrcode(0,'M');q.addData(url);q.make();lock();
   showOv(`<div class="card"><h2>Host a game</h2><p>Share this code, or have your friend scan the QR.</p><div class="code">${c}</div><div class="qr">${q.createSvgTag({scale:6,margin:1})}</div><p id="hs">Waiting for a player… keep this screen open.</p><button class="go2 alt" id="sh">Share link</button><button class="go2" onclick="location.href=location.pathname">Cancel</button></div>`);
   $('#sh').onclick=()=>navigator.share?navigator.share({title:'Strike & Block',url}):navigator.clipboard.writeText(url).then(()=>$('#sh').textContent='Link copied')});
- peer.on('connection',c2=>{if(conn&&conn.open){c2.close();return}const cand={},say=t=>{const e=$('#hs');if(e)e.textContent=t};say('Player connecting…');
+ peer.on('connection',c2=>{if(conn||live){c2.close();return}const cand={},say=t=>{const e=$('#hs');if(e)e.textContent=t};say('Player connecting…');
   wire(c2,()=>say('Attempt failed (candidates: '+fmt(cand)+'). Waiting for another try…'));
-  const pcw=()=>{const p=c2.peerConnection;if(p){p.addEventListener('iceconnectionstatechange',()=>say('Player connecting… ('+p.iceConnectionState+')'));p.addEventListener('icecandidate',e=>{if(e.candidate)cand[e.candidate.type]=(cand[e.candidate.type]||0)+1})}else if(!c2.open)setTimeout(pcw,100)};pcw();
-  const go=()=>startMatch();c2.open?go():c2.on('open',go)})}
+  const pcw=()=>{const p=c2.peerConnection;if(p){p.addEventListener('iceconnectionstatechange',()=>say('Player connecting… ('+p.iceConnectionState+')'));p.addEventListener('icecandidate',e=>{if(e.candidate)cand[e.candidate.type]=(cand[e.candidate.type]||0)+1})}else if(conn===c2&&!c2.open)setTimeout(pcw,100)};pcw();
+  const go=()=>{if(conn===c2&&!live)startMatch()};c2.open?go():c2.on('open',go)})}
 function joinGameGo(c){c=(c||'').trim().toUpperCase();if(c.length<4)return;if(!window.Peer)return fail('Network library missing.');mode='pvp';me=1;let stage='server',last='',cand={};
  const say=t=>{const e=$('#js');if(e)e.textContent=t},why=()=>' ['+(last||'no ICE state')+'; candidates: '+fmt(cand)+']',hint=()=>cand.relay?'':' No relay candidates, so the TURN relay may be blocked on this network.';
  showOv('<div class="card"><h2>Joining…</h2><p id="js">Contacting matchmaking server…</p></div>');peer=new Peer(undefined,{config:ICE});
  const to=setTimeout(()=>fail(stage==='server'?'Couldn’t reach the matchmaking server. This network may be blocking it. Try mobile data.':'Found the host but couldn’t open a direct link. Keep the host on the “Host a game” screen with the display awake, and try both devices on the same Wi-Fi.'+why()+hint()),25000);
- peer.on('error',e=>{clearTimeout(to);fail(e.type==='peer-unavailable'?'No game with that code. Check the code, and that the host is still on the host screen.':'Network error ('+e.type+').')});
- peer.on('open',()=>{stage='host';say('Reaching host…');const c2=peer.connect('sb-'+c,{reliable:true,serialization:'json'});
+ peer.on('error',e=>{if(conn?.open)return;clearTimeout(to);fail(e.type==='peer-unavailable'?'No game with that code. Check the code, and that the host is still on the host screen.':'Network error ('+e.type+').')});
+ peer.on('open',()=>{if(conn||live)return;stage='host';say('Reaching host…');const c2=peer.connect('sb-'+c,{reliable:true,serialization:'json'});
   wire(c2,()=>{clearTimeout(to);fail('The link to the host closed during setup.'+why()+hint())});
-  const pc=()=>{const p=c2.peerConnection;if(p){p.addEventListener('iceconnectionstatechange',()=>{last=p.iceConnectionState;say('Linking… ('+last+')')});p.addEventListener('icecandidate',e=>{if(e.candidate)cand[e.candidate.type]=(cand[e.candidate.type]||0)+1})}else setTimeout(pc,100)};pc();
+  const pc=()=>{const p=c2.peerConnection;if(p){p.addEventListener('iceconnectionstatechange',()=>{last=p.iceConnectionState;say('Linking… ('+last+')')});p.addEventListener('icecandidate',e=>{if(e.candidate)cand[e.candidate.type]=(cand[e.candidate.type]||0)+1})}else if(conn===c2&&!c2.open)setTimeout(pc,100)};pc();
   c2.on('open',()=>{clearTimeout(to);showOv('<div class="card"><h2>Connected</h2><p>Waiting for the host…</p></div>')})})}
 let turnLoaded=false;
 async function loadTurn(){if(turnLoaded)return;turnLoaded=true;try{if(window.METERED_URL){const ac=new AbortController(),t=setTimeout(()=>ac.abort(),5000),r=await fetch(window.METERED_URL,{signal:ac.signal});clearTimeout(t);if(r.ok){const a=await r.json();if(Array.isArray(a))ICE.iceServers.push(...a)}}}catch(e){}}
@@ -218,12 +292,12 @@ async function hostGame(){await loadTurn();hostGameGo()}
 async function joinGame(c){if(((c||'').trim()).length<4)return;showOv('<div class="card"><h2>Joining…</h2><p>Preparing…</p></div>');await loadTurn();joinGameGo(c)}
 function menu(){const q=new URLSearchParams(location.search).get('join');
  showOv(`<div class="card"><h2>Strike &amp; Block</h2><p>Hidden moves. Read your opponent. Three hits in a row unlock the Ultimate. Smoke steals a Power or Special aimed at you.</p>
- <button class="go2" id="mb">Play vs bot</button><button class="go2 alt" id="mh">Host online game</button>
- <div class="join"><input id="jc" maxlength="5" placeholder="CODE" autocapitalize="characters" autocomplete="off" value="${q||''}"><button id="mj">Join</button></div>
- <div class="opts"><label>Bot <select id="st">${Object.keys(S).map(n=>`<option${n==='Balanced'?' selected':''}>${n}</option>`).join('')}</select></label><label><input type="checkbox" id="su"> Ultimate unblockable</label></div></div>`);
- const rd=()=>{style=$('#st').value;cfg={sp2u:$('#su').checked}};
- $('#mb').onclick=()=>{rd();mode='bot';me=0;SFX.tick();startMatch()};$('#mh').onclick=()=>{rd();SFX.tick();hostGame()};$('#mj').onclick=()=>joinGame($('#jc').value);
- if(q)joinGame(q)}
+ <button class="go2" id="mb">Play vs AI</button><button class="go2 alt" id="mh">Host online game</button>
+ <div class="join"><input id="jc" maxlength="5" placeholder="CODE" autocapitalize="characters" autocomplete="off" ><button id="mj">Join</button></div>
+ </div>`);
+
+ $('#mb').onclick=()=>{mode='ai';me=0;SFX.tick();startMatch()};$('#mh').onclick=()=>{SFX.tick();hostGame()};$('#mj').onclick=()=>joinGame($('#jc').value);
+ if(q && /^[A-Z2-9]{5}$/i.test(q))joinGame(q)}
 menu();
 </script>
 </body>
