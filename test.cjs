@@ -6,9 +6,9 @@ const html=fs.readFileSync('index.html','utf8');
 function client(me){
  const nodes={};
  const context=vm.createContext({
-   window:{},location:{search:''},URLSearchParams,AbortSignal,
+   window:{},location:{search:''},URLSearchParams,
    matchMedia:()=>({matches:true}),
-   document:{querySelector:k=>nodes[k]??={},querySelectorAll:()=>[],documentElement:{hasAttribute:()=>false}},
+   document:{querySelector:k=>nodes[k]??={},querySelectorAll:()=>[]},
    setTimeout:(fn,t)=>setTimeout(fn,t===1300?me*20:0)
  });
  const run=code=>vm.runInContext(code,context);
@@ -47,24 +47,37 @@ test('three games on one simulated connection, alternating requesters',async()=>
    assert.equal(second.nodes['#rm'].textContent,'Accept rematch');
    assert.equal(a.run('JSON.stringify(G)'),b.run('JSON.stringify(G)'));
    assert.equal(a.run('G.n'),5);
+   assert.equal(a.run("historyTurns.length"),0);
    b.receive({round:i-1,t:'start'});
    assert.equal(b.run('round'),i);
    if(i<3)second.nodes['#rm'].onclick();
  }
 });
-test('legal choices, history across games, invalid model response',async()=>{
- const {run,context}=client(0);
- assert.equal(run("G=newGame();G.st[0]=3;step(G,'SP2','B')"),'B');
+test('rematches retain observations, online games never train the AI',async()=>{
+ const {run}=client(0);
  await run("mode='ai';startMatch()");
- const turns=run('G.n');
+ const count=run('historyTurns.length');
+ assert.ok(count>0);
  await run('startMatch()');
- assert.equal(run('historyTurns.length'),turns+run('G.n'));
- context.fetch=async(url,req)=>{
-   context.body=JSON.parse(req.body);
-   return {ok:true,json:async()=>({move:'SP2'})};
- };
- const move=await run('G=newGame();useModel=true;aiChoice()');
- assert.ok(['B','N','S'].includes(move));
- assert.equal(run('useModel'),false);
- assert.equal(context.body.history.length,run('historyTurns.length'));
+ assert.ok(run('historyTurns.length')>count);
+});
+test('legal actions, blockable Ultimate, forced win and forced defense',()=>{
+ const {run}=client(0);
+ assert.equal(run("G=newGame();G.st[0]=3;step(G,'SP2','B')"),'B');
+ assert.equal(run("G=newGame();G.hp[1]=1;choose(G)"),'B');
+ assert.equal(run("G=newGame();G.hp[0]=5;G.bl[0]=G.sm[0]=0;G.t=1;choose(G)"),'SP1');
+ assert.equal(run("G=newGame();G.bl[1]=G.sm[1]=0;choose(G)"),'N');
+ assert.equal(run("G=newGame();G.t=1;G.ps[1]=G.sp1[1]=0;choose(G)"),'QS');
+});
+test('repeated openings change the policy without mutating the board',()=>{
+ const {run}=client(0);
+ run("G=newGame();const original=JSON.stringify(G)");
+ const policy=()=>run("evaluate(G,3,true).probabilities[0]");
+ const baseline=policy();
+ run("for(let i=0;i<10;i++)observe(G,'QS','N')");
+ assert.ok(policy()>baseline);
+ run("for(let i=0;i<100;i++)observe(G,'SP1','N')");
+ assert.ok(policy()<baseline);
+ assert.equal(run('historyTurns.length'),96);
+ assert.ok(run('JSON.stringify(G)===original'));
 });
