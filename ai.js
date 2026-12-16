@@ -1,55 +1,107 @@
-// History contains only resolved turns, oldest first. Player 0 is human.
+// Player 1 is the AI. Only completed solo turns enter this rolling sample.
 const historyTurns = [];
-function actions(g) {
-  return g.t === 1 ? legal(g,1) :
-    ['N', ...(g.bl[1] ? ['B'] : []), ...(g.sm[1] ? ['S'] : [])];
+const defenses = (g,p) => ['N', ...(g.bl[p]?['B']:[]), ...(g.sm[p]?['S']:[])];
+
+function observe(g,move,guard) {
+  historyTurns.push({
+    role:g.t, turn:g.n, streak:g.st[g.t], low:g.hp[1-g.t]<=3,
+    action:g.t===0?move:guard
+  });
+  if(historyTurns.length>96) historyTurns.shift();
 }
 
-function localChoice(g) {
-  const options = actions(g);
-  const similar = historyTurns.filter(([actor,n]) =>
-    actor === g.t && n === g.n);
-  const sample = similar.length ? similar : historyTurns.filter(([actor]) => actor === g.t);
-  const count = fn => sample.reduce((total,row) => total + Number(fn(row)),0);
-  if (g.t === 1) {
-    const strongest = options.at(-1);
-    const guards = g.bl[0] + g.sm[0];
-    if (!guards || g.hp[0] === 1) return strongest;
-    const defended = count(row => row[3] !== 'N');
-    const bait = (defended + 1) / (sample.length + 2);
-    return Math.random() < bait * (g.hp[1] <= 3 ? .4 : 1) ? 'QS' : strongest;
-  }
-  const threats = legal(g,0);
-  if (threats.length === 1 && g.hp[1] > 1) return 'N';
-  const heavy = count(row => row[2] !== 'QS' && threats.includes(row[2]));
-  const risk = (heavy + 1) / (sample.length + 2);
-  if (g.sm[1] && threats.length > 1 && risk > .6 && g.hp[1] > 1) return 'S';
-  if (g.bl[1] && (g.hp[1] <= DMG[threats.at(-1)] || threats.includes('SP2') ||
-      Math.random() < risk)) return 'B';
-  return g.sm[1] && threats.length > 1 && (risk >= .5 || g.hp[1] <= 3) ? 'S' : 'N';
+// Estimate the human's distribution, giving similar openings and recent games
+// extra weight. Discard forced choices and actions no longer available.
+function tendencies(g,choices) {
+  const counts=choices.map(()=>0);
+  let total=0;
+  historyTurns.forEach((row,i)=>{
+    const j=choices.indexOf(row.action);
+    if(row.role!==g.t || j<0)return;
+    const age=historyTurns.length-1-i;
+    let weight=2**(-age/32);
+    if(row.turn===g.n)weight*=5;
+    if(row.streak!==g.st[g.t])weight*=.35;
+    if(row.low!==(g.hp[1-g.t]<=3))weight*=.5;
+    counts[j]+=weight;
+    total+=weight;
+  });
+  return {counts,total};
 }
 
-let useModel = false;
-async function aiChoice() {
-  const options = actions(G);
-  if (options.length === 1) return options[0];
-  if (useModel) {
-    try {
-      const response = await fetch('./api/move', {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({state:G,history:historyTurns}),
-        signal:AbortSignal.timeout(6500)
-      });
-      if (!response.ok) throw Error('AI unavailable');
-      const {move} = await response.json();
-      if (!options.includes(move)) throw Error('Invalid choice');
-      return move;
-    } catch {
-      // Retry only on a new match, so a failed service cannot stall every turn.
-      useModel = false;
-      $('#n1').textContent = names[1] = 'Local AI';
+function strength(g,p) {
+  const hp=g.hp[p], st=g.st[p];
+  return hp + 1.35*g.bl[p] + 1.65*g.sm[p] +
+    .72*g.ps[p] + 1.25*g.sp1[p] + [0,.22,.85,2.1][Math.min(st,3)];
+}
+
+function distribution(weights) {
+  const sum=weights.reduce((a,b)=>a+b,0);
+  return weights.map(x=>sum?x/sum:1/weights.length);
+}
+
+// Rows are AI actions and columns are human actions. Both sides choose
+// simultaneously. Regret matching approximates a mixed strategy for each.
+function solve(matrix,iterations) {
+  const rows=matrix.length, cols=matrix[0].length;
+  const r=Array(rows).fill(0), c=Array(cols).fill(0);
+  const human=c.slice(), gains=r.slice(), losses=c.slice();
+  for(let k=0;k<iterations;k++){
+    const p=distribution(r), q=distribution(c);
+    gains.fill(0);
+    losses.fill(0);
+    let value=0;
+    for(let j=0;j<cols;j++){
+      human[j]+=q[j];
+      for(let i=0;i<rows;i++){
+        gains[i]+=matrix[i][j]*q[j];
+        losses[j]+=matrix[i][j]*p[i];
+      }
+      value+=q[j]*losses[j];
     }
+    for(let i=0;i<rows;i++)r[i]=Math.max(0,r[i]+gains[i]-value);
+    for(let j=0;j<cols;j++)c[j]=Math.max(0,c[j]+value-losses[j]);
   }
-  await sleep(450);
-  return localChoice(G);
+  return distribution(human);
+}
+
+function evaluate(g,depth,root=false) {
+  if(g.w!==null)return (g.w===1?1:-1)*(25+depth);
+  if(!depth)return strength(g,1)-strength(g,0)+(g.t?1:-1);
+  const mine=g.t?legal(g,1):defenses(g,1);
+  const theirs=g.t?defenses(g,0):legal(g,0);
+  const matrix=mine.map(a=>theirs.map(b=>{
+    const next={...g,hp:g.hp.slice(),bl:g.bl.slice(),sm:g.sm.slice(),
+      ps:g.ps.slice(),sp1:g.sp1.slice(),st:g.st.slice()};
+    step(next,g.t?a:b,g.t?b:a);
+    return evaluate(next,depth-1);
+  }));
+  const prior=solve(matrix,root?64:12);
+  if(!root)return Math.max(...matrix.map(row=>row.reduce((s,x,j)=>s+x*prior[j],0)));
+
+  // Retain a strategic prior even against very predictable players.
+  const {counts,total}=tendencies(g,theirs);
+  const trust=.75*total/(total+5);
+  const forecast=prior.map((p,j)=>(1-trust)*p+trust*counts[j]/(total||1));
+  const scores=matrix.map(row=>row.reduce((s,x,j)=>s+x*forecast[j],0));
+  const best=Math.max(...scores);
+  // Mix nearly equal options while excluding clearly inferior choices.
+  const weights=scores.map(x=>best-x>.85?0:Math.exp((x-best)/.22));
+  return {mine,probabilities:distribution(weights)};
+}
+
+function choose(g,random=Math.random) {
+  const {mine,probabilities}=evaluate(g,3,true);
+  let draw=random();
+  for(let i=0;i<mine.length;i++){
+    draw-=probabilities[i];
+    if(draw<0)return mine[i];
+  }
+  return mine[probabilities.indexOf(Math.max(...probabilities))];
+}
+
+async function aiChoice(){
+  const decision=choose(G);
+  await sleep(350);
+  return decision;
 }
